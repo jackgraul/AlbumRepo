@@ -47,12 +47,14 @@ const ArtistFilters: React.FC<ArtistFilterProps> = ({
   };
 
   const handleArtistChange = (value: string | null) => {
+    // Store the slug in the URL so artist filters match the list route format.
     setSelectedArtist(value ? toSlug(value) : null);
   };
 
   const filteredArtistOptions = useMemo(() => {
     const dir = sortOrder === "asc" ? 1 : -1;
 
+    // Add sort keys locally instead of changing the artist records used by the page.
     let list = artistOptions.map((o) => {
       const albums = o.albums ?? [];
       const avgRating =

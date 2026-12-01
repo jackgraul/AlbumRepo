@@ -5,6 +5,7 @@ import {Album} from "../models/models";
 type AlbumPayload = Omit<Album, "id">;
 
 const toAlbumPayload = (album: Album | AlbumPayload): AlbumPayload => {
+  // Remove the database-generated ID before sending an album payload.
   const {id, ...payload} = album as Album;
   return payload;
 };
@@ -34,6 +35,7 @@ class AlbumService {
 
       return data;
     } catch (error) {
+      // A missing catalogue match is an expected lookup result; other API failures still surface.
       if (axios.isAxiosError(error) && error.response?.status === 404) {
         return null;
       }
@@ -43,6 +45,7 @@ class AlbumService {
   }
 
   static async create(album: Album | AlbumPayload): Promise<Album> {
+    // Send the user's rating alongside the shared album fields as required by the endpoint.
     const {data} = await api.post<Album>("/albums/add-album", {
       album: toAlbumPayload(album),
       rating: album.rating ?? null

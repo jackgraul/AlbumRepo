@@ -38,6 +38,7 @@ public class AlbumService {
 
     @Transactional(readOnly = true)
     public List<AlbumResponse> getAlbumsForUser(Long userId) {
+        // UserAlbum supplies each user's rating while Album supplies shared catalogue metadata.
         return userAlbumRepository.findAlbumsForUser(userId)
                 .stream()
                 .map(this::toAlbumResponse)
@@ -46,6 +47,7 @@ public class AlbumService {
 
     @Transactional(readOnly = true)
     public AlbumResponse getAlbumForUser(Long userId, String artistSlug, String albumSlug) {
+        // Resolve slugs only within this user's collection so another user's albums stay private.
         return userAlbumRepository.findAlbumsForUser(userId)
                 .stream()
                 .filter(userAlbum -> {
@@ -87,7 +89,7 @@ public class AlbumService {
         String artistName = request.album().getArtist()
                 .getArtistName().trim();
 
-        // Find or create the shared artist
+        // Reuse the shared artist record when possible; otherwise create it from the submitted artist.
         Artist artist = artistRepository
                 .findByArtistNameIgnoreCase(artistName)
                 .orElseGet(() -> {
@@ -99,7 +101,7 @@ public class AlbumService {
                     return artistRepository.save(newArtist);
                 });
 
-        // Ensure the artist belongs to the user's collection
+        // Link the shared artist to this user without duplicating the catalogue record.
         if (!userArtistRepository.existsByUser_IdAndArtist_Id(
                 user.getId(), artist.getId())) {
 
@@ -109,7 +111,7 @@ public class AlbumService {
             userArtistRepository.save(userArtist);
         }
 
-        // Find or create the shared album
+        // Reuse shared album metadata when this artist and album name already exist.
         Album album = albumRepository
                 .findByAlbumNameAndArtistId(albumName, artist.getId())
                 .orElseGet(() -> {
@@ -138,11 +140,11 @@ public class AlbumService {
 
                     newAlbum.setCoverURL(coverUrl);
 
-                    // Do not store a user's rating in the shared catalogue
+                    // Keep personal ratings on UserAlbum rather than on the shared Album row.
                     return albumRepository.save(newAlbum);
                 });
 
-        // Associate the album with the user
+        // Create the user's collection entry only when one does not already exist.
         UserAlbum userAlbum = userAlbumRepository
                 .findByUser_IdAndAlbum_Id(user.getId(), album.getId())
                 .orElseGet(() -> {
@@ -159,6 +161,7 @@ public class AlbumService {
 
     @Transactional
     public AlbumResponse updateAlbumRatingForUser(Long userId, Integer albumId, Double rating) {
+        // Ratings belong to the user's collection entry and do not alter shared album metadata.
         UserAlbum userAlbum = userAlbumRepository
                 .findByUser_IdAndAlbum_Id(userId, albumId)
                 .orElseThrow(() -> new ResponseStatusException(
@@ -174,6 +177,7 @@ public class AlbumService {
     @Transactional
     public Album updateAlbumMetadata(Integer albumId, UpdateAlbumMetadataRequest request) {
 
+        // This updates the shared catalogue record; the controller restricts this operation to admins.
         Album album = albumRepository.findById(albumId)
                 .orElseThrow(() -> new ResponseStatusException(
                         HttpStatus.NOT_FOUND, "Album not found"
@@ -197,6 +201,7 @@ public class AlbumService {
 
     @Transactional
     public void removeAlbumForUser(Long userId, Integer albumId) {
+        // Remove only this user's collection link; other users and the shared album remain intact.
         UserAlbum userAlbum = userAlbumRepository
                 .findByUser_IdAndAlbum_Id(userId, albumId)
                 .orElseThrow(() -> new ResponseStatusException(
@@ -226,6 +231,7 @@ public class AlbumService {
                 album.getArtist().getArtistName()
         );
 
+        // Lookup supplies catalogue details for a draft, so it has no user-specific rating.
         return new AlbumResponse(
                 album.getId(),
                 album.getAlbumName(),
@@ -241,6 +247,7 @@ public class AlbumService {
     private AlbumResponse toAlbumResponse(UserAlbum userAlbum) {
         Album album = userAlbum.getAlbum();
 
+        // Combine shared album fields with the rating stored on this user's collection entry.
         ArtistSummaryResponse artist = new ArtistSummaryResponse(
                 album.getArtist().getId(),
                 album.getArtist().getLetter(),
@@ -264,6 +271,7 @@ public class AlbumService {
             return "";
         }
 
+        // Match the frontend slug rules so route lookups behave consistently across both layers.
         String normalized = Normalizer.normalize(
                 value,
                 Normalizer.Form.NFD

@@ -31,6 +31,7 @@ const Guide: React.FC = () => {
     ) => {
         setRatingCriteriaOpen(expanded);
 
+        // Closing the outer panel also resets its nested panel to the collapsed state.
         if (!expanded) {
             setOpenCriteria(false);
         }

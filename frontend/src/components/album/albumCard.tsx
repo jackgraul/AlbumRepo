@@ -36,6 +36,7 @@ const AlbumCard: React.FC<AlbumCardProps> = ({
 }) => {
   const navigate = useNavigate();
   const location = useLocation();
+  // Carry the current filters into the detail route so its back action can restore the list.
   const searchToCarry = fromSearch || location.search;
   const coverImageUrl = coverURL?.trim() || "/default-cover.png";
 

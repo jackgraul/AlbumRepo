@@ -32,6 +32,7 @@ public class ArtistService {
 
     @Transactional(readOnly = true)
     public List<ArtistResponse> getArtistsForUser(Long userId) {
+        // Build each user's artist list from their links, then attach only their album entries and ratings.
         List<UserArtist> userArtists = userArtistRepository.findArtistsForUser(userId);
         List<UserAlbum> userAlbums = userAlbumRepository.findAlbumsForUser(userId);
         Map<Integer, List<AlbumResponse>> albumsByArtist = new HashMap<>();
@@ -81,6 +82,7 @@ public class ArtistService {
 
     @Transactional(readOnly = true)
     public ArtistResponse getArtistByIdForUser(Long userId, Integer artistId) {
+        // Confirm the artist is in this user's collection before returning its albums.
         UserArtist userArtist = userArtistRepository
                 .findByUser_IdAndArtist_Id(userId, artistId)
                 .orElseThrow(() -> new ResponseStatusException(
@@ -125,6 +127,7 @@ public class ArtistService {
 
     @Transactional(readOnly = true)
     public ArtistResponse getArtistBySlugForUser(Long userId, String artistSlug) {
+        // Slug matching is scoped to artists already linked to this user.
         return getArtistsForUser(userId)
                 .stream()
                 .filter(artist ->
@@ -149,7 +152,7 @@ public class ArtistService {
         String artistName = artist.getArtistName().trim();
         artist.setArtistName(artistName);
 
-        // Find an existing catalogue artist or create one.
+        // Reuse a shared catalogue artist when possible, then link it to the current user.
         Artist existingArtist = artistRepository
                 .findByArtistNameIgnoreCase(artistName)
                 .orElseGet(() -> {
@@ -159,7 +162,7 @@ public class ArtistService {
                     return artistRepository.save(newArtist);
                 });
 
-        // Check whether this user already has the artist.
+        // Avoid creating a duplicate user-to-artist link.
         if (!userArtistRepository.existsByUser_IdAndArtist_Id(
                 user.getId(), existingArtist.getId())) {
 
@@ -175,6 +178,7 @@ public class ArtistService {
 
     @Transactional
     public ArtistResponse updateArtistForUser(User user, Integer artistId, Artist updatedArtist) {
+        // Verify collection membership before changing the shared artist record.
         UserArtist userArtist = userArtistRepository
                 .findByUser_IdAndArtist_Id(user.getId(), artistId)
                 .orElseThrow(() -> new ResponseStatusException(
@@ -193,6 +197,7 @@ public class ArtistService {
 
         Artist existingArtist = userArtist.getArtist();
 
+        // Artist metadata is shared, so a rename is visible in every collection that uses this record.
         existingArtist.setArtistName(artistName.trim());
         existingArtist.setLetter(updatedArtist.getLetter());
 
@@ -204,6 +209,7 @@ public class ArtistService {
     @Transactional
     public void removeArtistForUser(User user, Integer artistId) {
 
+        // Remove this user's link only; the shared artist may still belong to other collections.
         UserArtist userArtist = userArtistRepository
                 .findByUser_IdAndArtist_Id(user.getId(), artistId)
                 .orElseThrow(() -> new IllegalArgumentException(
@@ -218,6 +224,7 @@ public class ArtistService {
             return "";
         }
 
+        // Keep backend route matching aligned with the frontend's accent and punctuation handling.
         String normalized = Normalizer.normalize(value, Normalizer.Form.NFD);
 
         normalized = normalized

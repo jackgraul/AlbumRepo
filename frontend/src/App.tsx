@@ -29,13 +29,12 @@ const App: React.FC = () => {
 
         <Box component="main" sx={{flexGrow: 1}}>
           <Routes>
-            {/* Default route */}
+            {/* Keep sign-in and the guide reachable before authentication. */}
             <Route path="/" element={<SignInPage />} />
 
-            {/* Public routes */}
             <Route path="/guide" element={<GuidePage />} />
 
-            {/* Protected routes */}
+            {/* Require a loaded user session for collection pages and edit forms. */}
             <Route element={<ProtectedRoute />}>
               <Route path="/albums" element={<AlbumList />} />
               <Route path="/artists" element={<ArtistList />} />

@@ -26,6 +26,7 @@ const AlbumDetails: React.FC = () => {
   const navigate = useNavigate();
   const locationState = location.state as AlbumLocationState | null;
 
+  // Prefer the originating list query from navigation state so returning restores its filters.
   const hasFromSearchState = !!locationState && Object.prototype.hasOwnProperty.call(locationState, "fromSearch");
   const routeArtistSlug = toSlug(artistName);
   const preservedSearch = hasFromSearchState ? locationState.fromSearch ?? "" : location.search;
@@ -44,6 +45,7 @@ const AlbumDetails: React.FC = () => {
   const [albumFetchErrorStatus, setAlbumFetchErrorStatus] = useState<number | null>(null);
 
   const {user} = useAuth();
+  // The application uses user ID 1 as the admin account for shared catalogue edits.
   const isAdmin = user?.id === 1;
 
   useEffect(() => {
@@ -119,6 +121,7 @@ const AlbumDetails: React.FC = () => {
 
     let cancelled = false;
 
+    // Debounce catalogue lookup while typing and ignore responses for an earlier selection.
     const timeoutId = window.setTimeout(async () => {
       try {
         const existingAlbum = await AlbumService.lookup(lookupArtistId, lookupAlbumName);
@@ -203,6 +206,7 @@ const AlbumDetails: React.FC = () => {
 
     setLoading(true);
 
+    // Route slugs identify the album while cancellation prevents stale route responses from winning.
     AlbumService.getBySlug(artistSlug, albumSlug)
       .then((data) => {
         if (cancelled) return;
@@ -231,6 +235,7 @@ const AlbumDetails: React.FC = () => {
   };
 
   const goBack = () => {
+    // Return to the artist page when the form was opened from its album list.
     if (fromArtistPath) {
       navigate(fromArtistPath, {replace: true});
     } else if (isNew && routeArtistSlug) {
@@ -253,7 +258,7 @@ const AlbumDetails: React.FC = () => {
   const isValid = async () => {
     if (!album) return false;
 
-    // Rating validation applies to both creating and editing
+    // Ratings belong to the current user's collection in both create and edit flows.
     if (album.rating != null && (album.rating < 0 || album.rating > 10)) {
       setToast({
         open: true,
@@ -263,7 +268,7 @@ const AlbumDetails: React.FC = () => {
       return false;
     }
 
-    // Editing only changes the rating
+    // Non-admin edits only update a user's rating; catalogue fields are admin-only.
     if (!isNew) return true;
 
     if (!album.albumName.trim()) {
@@ -311,6 +316,7 @@ const AlbumDetails: React.FC = () => {
 
     setSaving(true);
 
+    // Admin edits update shared metadata before saving this user's rating.
     const request = isNew
       ? AlbumService.create(album)
       : isAdmin

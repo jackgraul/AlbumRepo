@@ -36,17 +36,13 @@ public class CoverArtService {
         this.SPOTIFY_CLIENT_SECRET = spotifyClientSecret;
     }
 
-    /* =========================
-       PUBLIC ENTRY POINT
-       ========================= */
-
     public void fetchCoversForAllAlbums() {
         List<Album> albums = albumRepository.findAllWithoutCovers();
         logger.info("Albums missing covers: {}", albums.size());
 
         for (Album album : albums) {
 
-            // Never overwrite a real cover
+            // Preserve curated artwork and fill only missing or default covers.
             if (album.getCoverURL() != null &&
                     !album.getCoverURL().isBlank() &&
                     !album.getCoverURL().contains("default-cover")) {
@@ -64,6 +60,7 @@ public class CoverArtService {
                 logger.warn("No cover found for {} - {}", album.getArtist().getArtistName(), album.getAlbumName());
             }
 
+            // Space out external lookups to reduce request bursts against the cover providers.
             try { Thread.sleep(1000); } catch (InterruptedException ignored) {}
         }
     }
@@ -72,7 +69,7 @@ public class CoverArtService {
         String artistNorm = norm(artist);
         String albumNorm = norm(album);
 
-        // ---- Spotify (exact only)
+        // Prefer an exact Spotify match so a similarly named release cannot supply the cover.
         String cover = fetchFromSpotifyExact(artist, album, artistNorm, albumNorm);
 
         if (isValidCover(cover)) {
@@ -80,7 +77,7 @@ public class CoverArtService {
             return cover;
         }
 
-        // ---- MusicBrainz fallback
+        // Fall back to a MusicBrainz release lookup when Spotify has no exact match.
         cover = fetchFromMusicBrainz(artist, album);
 
         if (isValidCover(cover)) {
@@ -91,14 +88,11 @@ public class CoverArtService {
         return null;
     }
 
-    /* =========================
-       SPOTIFY (STRICT)
-       ========================= */
-
     private String fetchFromSpotifyExact(String artistOriginal, String albumOriginal, String artistNorm, String albumNorm) {
         ensureSpotifyToken();
         if (spotifyAccessToken == null) return null;
 
+        // Verify both names after the search because provider results can still be approximate.
         String rawQuery = "album:\"" + albumOriginal + "\" artist:\"" + artistOriginal + "\"";
 
         try {
@@ -147,7 +141,7 @@ public class CoverArtService {
                     continue;
                 }
 
-                // EXACT MATCH FOUND
+                // Return artwork only after both the album and artist have matched.
                 List<Map<String, Object>> images = (List<Map<String, Object>>) item.get("images");
 
                 if (images != null && !images.isEmpty()) {
@@ -155,7 +149,7 @@ public class CoverArtService {
                 }
             }
 
-            // No exact match → fail loudly
+            // Reject partial matches rather than risk attaching another album's artwork.
             return null;
 
         } catch (Exception e) {
@@ -163,10 +157,6 @@ public class CoverArtService {
             return null;
         }
     }
-
-    /* =========================
-       MUSICBRAINZ
-       ========================= */
 
     private String fetchFromMusicBrainz(String artist, String album) {
         try {
@@ -202,11 +192,8 @@ public class CoverArtService {
         }
     }
 
-    /* =========================
-       TOKEN
-       ========================= */
-
     private synchronized void ensureSpotifyToken() {
+        // Refresh early so a token is still valid throughout the next provider request.
         if (spotifyAccessToken != null && System.currentTimeMillis() < spotifyTokenExpiry) {
             return;
         }
@@ -247,15 +234,12 @@ public class CoverArtService {
         }
     }
 
-    /* =========================
-       HELPERS
-       ========================= */
-
     private boolean isValidCover(String url) {
         return url != null && !url.isBlank();
     }
 
     private String norm(String s) {
+        // Ignore case, spaces, and punctuation when checking exact provider-name matches.
         return s == null ? "" :
                 s.toLowerCase()
                         .replaceAll("[^a-z0-9]", "")

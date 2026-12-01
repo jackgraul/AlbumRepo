@@ -34,9 +34,11 @@ public class SecurityConfig {
 
     @Bean
     public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
+        // Let the SPA read the CSRF cookie and echo its token in the request header.
         CookieCsrfTokenRepository csrfTokenRepository = CookieCsrfTokenRepository.withHttpOnlyFalse();
 
         csrfTokenRepository.setCookiePath("/");
+        // Cross-origin frontend requests need the CSRF and session cookies sent with credentials.
         csrfTokenRepository.setCookieCustomizer(cookie ->
                 cookie.sameSite("None").secure(true)
         );
@@ -46,9 +48,11 @@ public class SecurityConfig {
 
                 .csrf(csrf -> csrf
                         .csrfTokenRepository(csrfTokenRepository)
+                        // Accept the SPA's raw header token while retaining XOR protection for rendered attributes.
                         .csrfTokenRequestHandler(new SpaCsrfTokenRequestHandler())
                 )
 
+                // API clients receive 401 responses instead of an OAuth redirect when the session is missing.
                 .exceptionHandling(exception -> exception
                         .defaultAuthenticationEntryPointFor(
                                 new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED),
@@ -57,12 +61,14 @@ public class SecurityConfig {
                 )
 
                 .authorizeHttpRequests(auth -> auth
+                        // Allow the CSRF bootstrap and OAuth callback flow before a session is established.
                         .requestMatchers(
                                 "/api/auth/csrf",
                                 "/oauth2/**",
                                 "/login/**",
                                 "/actuator/health"
                         ).permitAll()
+                        // Require an authenticated session for every remaining endpoint.
                         .anyRequest().authenticated()
                 )
 
@@ -70,11 +76,13 @@ public class SecurityConfig {
                         .userInfoEndpoint(userInfo -> userInfo
                                 .oidcUserService(customOidcUserService)
                         )
+                        // Return to the frontend after Google sign-in completes.
                         .defaultSuccessUrl(frontendUrl, true)
                 )
 
                 .logout(logout -> logout
                         .logoutUrl("/api/auth/logout")
+                        // End the server session and remove its cookie after logout.
                         .invalidateHttpSession(true)
                         .clearAuthentication(true)
                         .deleteCookies("JSESSIONID")
@@ -86,7 +94,7 @@ public class SecurityConfig {
         return http.build();
     }
 
-    // Handles CSRF tokens for a JavaScript frontend.
+    // Supports the SPA header-token convention without disabling Spring's BREACH protection.
     private static final class SpaCsrfTokenRequestHandler implements CsrfTokenRequestHandler {
         private final CsrfTokenRequestHandler plain = new CsrfTokenRequestAttributeHandler();
         private final CsrfTokenRequestHandler xor = new XorCsrfTokenRequestAttributeHandler();
@@ -97,13 +105,13 @@ public class SecurityConfig {
                 HttpServletResponse response,
                 Supplier<CsrfToken> csrfToken) {
 
-            // Obtain the underlying, raw token.
+            // Obtain the underlying token before Spring applies the XOR representation.
             CsrfToken rawToken = csrfToken.get();
 
-            // Make it available to our CSRF endpoint.
+            // Expose the raw token to the endpoint that bootstraps the frontend client.
             request.setAttribute("rawCsrfToken", rawToken);
 
-            // Preserve Spring's XOR/BREACH protection.
+            // Keep XOR encoding for request attributes rendered into responses.
             this.xor.handle(request, response, () -> rawToken);
         }
 
@@ -111,6 +119,7 @@ public class SecurityConfig {
         public String resolveCsrfTokenValue(HttpServletRequest request, CsrfToken csrfToken) {
             String headerValue = request.getHeader(csrfToken.getHeaderName());
 
+            // SPA headers contain the raw token; form parameters use Spring's XOR-protected value.
             return (StringUtils.hasText(headerValue) ? this.plain : this.xor)
                     .resolveCsrfTokenValue(request, csrfToken);
         }

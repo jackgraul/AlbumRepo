@@ -20,13 +20,14 @@ const MarqueeOnOverflow: React.FC<MarqueeOnOverflowProps> = ({
 
     const measure = () => {
       if (!containerRef.current || !textRef.current) return;
+      // Animate only when the rendered text is wider than its clipped container.
       setEnabled(textRef.current.scrollWidth > containerRef.current.clientWidth);
     };
 
-    // use requestAnimationFrame to ensure layout has settled
+    // Measure after the browser lays out the current text and container sizes.
     frame = requestAnimationFrame(measure);
 
-    // optional: also check on resize
+    // Recheck on viewport resize because the available text width can change.
     window.addEventListener("resize", measure);
 
     return () => {

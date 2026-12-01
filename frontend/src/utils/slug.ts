@@ -7,6 +7,7 @@ const stripAccentsAndLigatures = (input: string): string =>
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "");
 
+// Use the same normalized form for route paths and URL-backed artist filters.
 export const toSlug = (value?: string | null): string =>
   stripAccentsAndLigatures(value ?? "")
     .trim()
@@ -16,6 +17,7 @@ export const toSlug = (value?: string | null): string =>
     .replace(/[^\p{Letter}\p{Number}]+/gu, "-")
     .replace(/^-+|-+$/g, "");
 
+// Keep generated routes valid when an artist or album name is missing.
 const toPathSegment = (value: string | null | undefined, fallback: string) =>
   toSlug(value) || fallback;
 

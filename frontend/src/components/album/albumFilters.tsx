@@ -67,10 +67,12 @@ const AlbumFilters: React.FC<AlbumFiltersProps> = ({
   };
 
   const handleArtistChange = (value: string | null) => {
+    // Store the slug in the URL so artist filters match the list route format.
     setSelectedArtist(value ? toSlug(value) : null);
   };
 
   const filteredArtistOptions = useMemo(() => {
+    // Narrow artist choices to the selected letter, then sort with the same name rules as the list.
     let base =
       !selectedLetter
         ? artistOptions
