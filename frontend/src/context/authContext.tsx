@@ -34,6 +34,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       return data;
 
     } catch (err: any) {
+      // A 401 means there is no active session; other failures may indicate the auth service is unavailable.
       if (err.response?.status === 401) {
         setUser(null);
         return null;
@@ -52,6 +53,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
   }, []);
 
   const login = useCallback(() => {
+    // Start OAuth as a full-page navigation so the provider can complete its redirect flow.
     window.location.href = `${api.defaults.baseURL?.replace("/api", "")}/oauth2/authorization/google`;
   }, []);
 
@@ -85,35 +87,22 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
     >
       {children}
 
-      <AuthContext.Provider
-        value={{
-          user,
-          loading,
-          error,
-          refreshUser,
-          login,
-          logout
-        }}
+      <Snackbar
+        open={toastOpen}
+        autoHideDuration={2000}
+        onClose={() => setToastOpen(false)}
+        anchorOrigin={{vertical: "bottom", horizontal: "center"}}
+        sx={{mb: 10}}
       >
-        {children}
-
-        <Snackbar
-          open={toastOpen}
-          autoHideDuration={2000}
+        <Alert
           onClose={() => setToastOpen(false)}
-          anchorOrigin={{vertical: "bottom", horizontal: "center"}}
-          sx={{mb: 10}}
+          severity="success"
+          variant="filled"
+          sx={{width: "100%"}}
         >
-          <Alert
-            onClose={() => setToastOpen(false)}
-            severity="success"
-            variant="filled"
-            sx={{width: "100%"}}
-          >
-            Logged out successfully!
-          </Alert>
-        </Snackbar>
-      </AuthContext.Provider>
+          Logged out successfully!
+        </Alert>
+      </Snackbar>
     </AuthContext.Provider>
   );
 };
