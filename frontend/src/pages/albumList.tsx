@@ -147,6 +147,7 @@ const AlbumList: React.FC = () => {
   const [containerWidth, setContainerWidth] = useState(window.innerWidth);
   const [artistOptions, setArtistOptions] = useState<ArtistOption[]>([]);
   const listViewportRef = useRef<HTMLDivElement | null>(null);
+  const previousSearchRef = useRef(location.search);
 
   useWindowScrollRestoration(scrollKey, !loading);
 
@@ -194,7 +195,15 @@ const AlbumList: React.FC = () => {
     updateSearchParams({order: value === "asc" ? null : value});
   }, [updateSearchParams]);
 
+  const resetListScroll = useCallback(() => {
+    saveScrollPosition(scrollKey, {listTop: 0});
+    const listElement =
+      listViewportRef.current?.querySelector<HTMLDivElement>(".album-virtual-scroll");
+    if (listElement) listElement.scrollTop = 0;
+  }, [scrollKey]);
+
   const resetFilters = useCallback(() => {
+    resetListScroll();
     updateSearchParams({
       letter: null,
       artist: null,
@@ -204,7 +213,7 @@ const AlbumList: React.FC = () => {
       sortby: null,
       order: null
     });
-  }, [updateSearchParams]);
+  }, [resetListScroll, updateSearchParams]);
 
   // Recompute the virtualized grid when the viewport changes size.
   useEffect(() => {
@@ -391,6 +400,12 @@ const AlbumList: React.FC = () => {
     listElement.addEventListener("scroll", saveListPosition, {passive: true});
     return () => listElement.removeEventListener("scroll", saveListPosition);
   }, [loading, filteredAlbums.length, scrollKey]);
+
+  useLayoutEffect(() => {
+    if (previousSearchRef.current === location.search) return;
+    previousSearchRef.current = location.search;
+    resetListScroll();
+  }, [location.search, resetListScroll]);
 
   const {
     listWidth,

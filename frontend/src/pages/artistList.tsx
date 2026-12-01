@@ -76,6 +76,7 @@ const ArtistList: React.FC = () => {
   const [viewportWidth, setViewportWidth] = useState(window.innerWidth);
   const [gridSize, setGridSize] = useState({width: 0, height: 0});
   const gridViewportRef = useRef<HTMLDivElement | null>(null);
+  const previousSearchRef = useRef(location.search);
   const selectedLetter = searchParams.get("letter")?.toUpperCase() ?? "";
   const selectedArtist = searchParams.get("artist");
   const sortBy = searchParams.get("sortby") ?? "letter";
@@ -116,14 +117,22 @@ const ArtistList: React.FC = () => {
     updateSearchParams({order: value === "asc" ? null : value});
   }, [updateSearchParams]);
 
+  const resetListScroll = useCallback(() => {
+    saveScrollPosition(scrollKey, {listTop: 0});
+    const listElement =
+      gridViewportRef.current?.querySelector<HTMLDivElement>(".artist-virtual-scroll");
+    if (listElement) listElement.scrollTop = 0;
+  }, [scrollKey]);
+
   const resetFilters = useCallback(() => {
+    resetListScroll();
     updateSearchParams({
       letter: null,
       artist: null,
       sortby: null,
       order: null
     });
-  }, [updateSearchParams]);
+  }, [resetListScroll, updateSearchParams]);
 
   useEffect(() => {
     const handleResize = () => setViewportWidth(window.innerWidth);
@@ -288,6 +297,12 @@ const ArtistList: React.FC = () => {
     listElement.addEventListener("scroll", saveListPosition, {passive: true});
     return () => listElement.removeEventListener("scroll", saveListPosition);
   }, [loading, gridSize.width, gridSize.height, filteredArtists.length, scrollKey]);
+
+  useLayoutEffect(() => {
+    if (previousSearchRef.current === location.search) return;
+    previousSearchRef.current = location.search;
+    resetListScroll();
+  }, [location.search, resetListScroll]);
 
   const minCardWidth = viewportWidth >= 1536 ? 275 : 250;
   const columns = viewportWidth < 600
