@@ -1,4 +1,4 @@
-import React, {useEffect, useState, useMemo, useCallback} from "react";
+import React, {useEffect, useLayoutEffect, useRef, useState, useMemo, useCallback} from "react";
 import {Box, CircularProgress, Typography} from "@mui/material";
 import {FixedSizeList as List} from "react-window";
 import {useSearchParams, useLocation} from "react-router-dom";
@@ -9,6 +9,7 @@ import AlbumSummaryBar from "../components/album/albumSummaryBar";
 import {Album} from "../models/models";
 import AlbumService from "../services/albumService";
 import {toSlug} from "../utils/slug";
+import {getScrollPosition, saveScrollPosition, useWindowScrollRestoration} from "../utils/scrollRestoration";
 
 const MIN_CARD_WIDTH = 145;
 const MAX_CARD_WIDTH = 172;
@@ -17,6 +18,7 @@ const GAP = 10;
 const SCROLLBAR_GUTTER = 24;
 const OVERSCAN_ROW_COUNT = 1;
 
+// Keep card dimensions stable while fitting as many columns as the viewport allows.
 const getAlbumGridMetrics = (viewportWidth: number) => {
   const listWidth = Math.max(
     320,
@@ -79,6 +81,7 @@ function AlbumRow({index, style}: {index: number; style: React.CSSProperties;}) 
   if (!data) return null;
 
   const startIndex = index * data.itemsPerRow;
+  // react-window renders only visible rows, so each row slices its albums from shared list data.
   const rowItems = data.albums.slice(startIndex, startIndex + data.itemsPerRow);
 
   return (
@@ -125,6 +128,7 @@ function AlbumRow({index, style}: {index: number; style: React.CSSProperties;}) 
 
 const AlbumList: React.FC = () => {
   const location = useLocation();
+  const scrollKey = location.pathname;
   const [searchParams, setSearchParams] = useSearchParams();
   const selectedLetter = searchParams.get("letter")?.toUpperCase() ?? "";
   const selectedArtist = searchParams.get("artist");
@@ -142,7 +146,11 @@ const AlbumList: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [containerWidth, setContainerWidth] = useState(window.innerWidth);
   const [artistOptions, setArtistOptions] = useState<ArtistOption[]>([]);
+  const listViewportRef = useRef<HTMLDivElement | null>(null);
 
+  useWindowScrollRestoration(scrollKey, !loading);
+
+  // Keep filter state shareable and restorable by storing it in the query string.
   const updateSearchParams = useCallback((updates: Record<string, string | null>) => {
     const params = new URLSearchParams(searchParams);
     Object.entries(updates).forEach(([key, value]) => {
@@ -198,14 +206,14 @@ const AlbumList: React.FC = () => {
     });
   }, [updateSearchParams]);
 
-  // handle window resize
+  // Recompute the virtualized grid when the viewport changes size.
   useEffect(() => {
     const handleResize = () => setContainerWidth(window.innerWidth);
     window.addEventListener("resize", handleResize);
     return () => window.removeEventListener("resize", handleResize);
   }, []);
 
-  // initial data fetch
+  // Load albums once, then derive the distinct artists used by the filter dropdown.
   useEffect(() => {
     AlbumService.getAll()
       .then((data) => {
@@ -243,13 +251,12 @@ const AlbumList: React.FC = () => {
   const filteredAlbums = useMemo(() => {
     let filtered = [...albums];
 
-    // letter filter
+    // Apply filters before sorting so every sort mode uses the same result set.
     if (selectedLetter) {
       const target = selectedLetter.toUpperCase();
       filtered = filtered.filter((a) => getArtistLetter(a) === target);
     }
 
-    // artist filter
     if (selectedArtist) {
       filtered = filtered.filter(
         (a) =>
@@ -257,7 +264,7 @@ const AlbumList: React.FC = () => {
       );
     }
 
-    // min rating
+    // "null" selects unrated albums; numeric values also include matching half-step ratings.
     if (minRating === "null") {
       filtered = filtered.filter((a) => a.rating == null);
     } else if (minRating !== "") {
@@ -269,7 +276,6 @@ const AlbumList: React.FC = () => {
       });
     }
 
-    // genre filter
     if (genreQuery && genreQuery.trim()) {
       const gq = toSlug(genreQuery);
       filtered = filtered.filter((a) =>
@@ -277,14 +283,13 @@ const AlbumList: React.FC = () => {
       );
     }
 
-    // year filter
     if (yearQuery && yearQuery.trim()) {
       filtered = filtered.filter((a) =>
         String(a.releaseYear ?? "").startsWith(yearQuery)
       );
     }
 
-    // sorting
+    // Secondary artist and release fields keep albums in a predictable order when primary keys tie.
     type SortKey = string | number;
 
     const artistFallback = (a: Album): SortKey[] => [
@@ -370,6 +375,22 @@ const AlbumList: React.FC = () => {
     sortBy,
     sortOrder,
   ]);
+
+  useLayoutEffect(() => {
+    if (loading || filteredAlbums.length === 0) return;
+
+    const listElement =
+      listViewportRef.current?.querySelector<HTMLDivElement>(".album-virtual-scroll");
+    if (!listElement) return;
+
+    listElement.scrollTop = getScrollPosition(scrollKey).listTop;
+
+    const saveListPosition = () =>
+      saveScrollPosition(scrollKey, {listTop: listElement.scrollTop});
+
+    listElement.addEventListener("scroll", saveListPosition, {passive: true});
+    return () => listElement.removeEventListener("scroll", saveListPosition);
+  }, [loading, filteredAlbums.length, scrollKey]);
 
   const {
     listWidth,
@@ -461,6 +482,7 @@ const AlbumList: React.FC = () => {
         </Typography>
       ) : (
         <Box
+          ref={listViewportRef}
           className="scroll"
           sx={{display: "flex", justifyContent: "center"}}
         >
@@ -471,6 +493,7 @@ const AlbumList: React.FC = () => {
               itemSize={rowHeight}
               overscanCount={OVERSCAN_ROW_COUNT}
               width={listWidth}
+              className="album-virtual-scroll"
             >
               {AlbumRow}
             </List>

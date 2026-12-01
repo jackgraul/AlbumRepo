@@ -1,5 +1,5 @@
 import axios from "axios";
-import React, {useEffect, useState} from "react";
+import React, {useEffect, useLayoutEffect, useRef, useState} from "react";
 import {useParams, useNavigate, useLocation} from "react-router-dom";
 import {Box, Card, CardActionArea, CardContent, Button, TextField, Typography, CircularProgress, Stack, Snackbar, Alert, Grid} from "@mui/material";
 import {SxProps, Theme} from "@mui/material/styles";
@@ -10,12 +10,19 @@ import MarqueeOnOverflow from "../utils/marqueeOverflow";
 import ArtistService from "../services/artistService";
 import {getAlbumPath, getArtistAlbumCreatePath, getArtistPath, toSlug} from "../utils/slug";
 import {useAuth} from "../context/authContext";
+import {
+  getScrollPosition,
+  saveScrollPosition,
+  useWindowScrollRestoration
+} from "../utils/scrollRestoration";
 
 const ArtistDetails: React.FC = () => {
   const {artistName} = useParams<{ artistName?: string }>();
 
   const location = useLocation();
   const navigate = useNavigate();
+  const scrollKey = location.pathname;
+  const detailScrollRef = useRef<HTMLDivElement | null>(null);
   const isNew = location.pathname === "/artists/new";
 
   const [artist, setArtist] = useState<Artist | null>(
@@ -35,6 +42,7 @@ const ArtistDetails: React.FC = () => {
   const [artistFetchErrorStatus, setArtistFetchErrorStatus] = useState<number | null>(null);
 
   const {user} = useAuth();
+  // The UI only shows shared artist editing controls to the admin account.
   const isAdmin = user?.id === 1;
 
   const [toast, setToast] = useState({
@@ -42,6 +50,17 @@ const ArtistDetails: React.FC = () => {
     message: "",
     severity: "success" as "success" | "error"
   });
+
+  useWindowScrollRestoration(scrollKey, !loading);
+
+  useLayoutEffect(() => {
+    if (loading) return;
+
+    const detailScrollTop = getScrollPosition(scrollKey).detailTop;
+    if (detailScrollRef.current) {
+      detailScrollRef.current.scrollTop = detailScrollTop;
+    }
+  }, [loading, scrollKey]);
 
   useEffect(() => {
     if (isNew) return;
@@ -62,6 +81,7 @@ const ArtistDetails: React.FC = () => {
     setArtist(null);
     setLoading(true);
 
+    // Ignore a response if navigation has already requested a different artist.
     ArtistService.getBySlug(artistSlug)
       .then((data) => {
         if (cancelled) return;
@@ -90,6 +110,7 @@ const ArtistDetails: React.FC = () => {
     setArtist((prev) => (prev ? {...prev, [field]: value} : prev));
   };
 
+  // Preserve the artist-list filters when returning to the list.
   const goBack = () =>
     navigate({pathname: "/artists", search: location.search});
 
@@ -106,6 +127,7 @@ const ArtistDetails: React.FC = () => {
       return false;
     }
 
+    // Check names case-insensitively before creating or renaming an artist.
     const existingArtists = await ArtistService.getAll();
     const duplicate = existingArtists.some(
       (a) =>
@@ -241,7 +263,14 @@ const ArtistDetails: React.FC = () => {
         pb: {xs: 1.5, sm: 2}
       }}
     >
-      <Box className="scroll" sx={{flex: 1, overflowY: "auto"}}>
+      <Box
+        ref={detailScrollRef}
+        className="scroll"
+        onScroll={(event) =>
+          saveScrollPosition(scrollKey, {detailTop: event.currentTarget.scrollTop})
+        }
+        sx={{flex: 1, overflowY: "auto"}}
+      >
         <Box sx={{maxWidth: 520, mx: "auto"}}>
           <Typography variant="h5" gutterBottom sx={{mt: 5, mb: 2.25, fontWeight: 600}}>
             {isNew ? "Add New Artist" : "Edit Artist"}

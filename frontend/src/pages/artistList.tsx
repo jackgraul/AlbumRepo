@@ -1,5 +1,5 @@
-import React, {useCallback, useEffect, useMemo, useRef, useState} from "react";
-import {useSearchParams} from "react-router-dom";
+import React, {useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState} from "react";
+import {useLocation, useSearchParams} from "react-router-dom";
 import {Artist} from "../models/models";
 import {Box, CircularProgress, Typography} from "@mui/material";
 import {FixedSizeList as List} from "react-window";
@@ -10,6 +10,7 @@ import {getNormalizedLetter, normalizeArtistName} from "../utils/artistName";
 import ArtistSummaryBar from "../components/artist/artistSummaryBar";
 import ArtistService from "../services/artistService";
 import {toSlug} from "../utils/slug";
+import {getScrollPosition, saveScrollPosition, useWindowScrollRestoration} from "../utils/scrollRestoration";
 
 const ARTIST_CARD_HEIGHT = 115;
 const ARTIST_ROW_GAP = 12;
@@ -67,6 +68,8 @@ function ArtistGridRow({index, style}: {index: number; style: React.CSSPropertie
 }
 
 const ArtistList: React.FC = () => {
+  const location = useLocation();
+  const scrollKey = location.pathname;
   const [searchParams, setSearchParams] = useSearchParams();
   const [artists, setArtists] = useState<Artist[]>([]);
   const [loading, setLoading] = useState(true);
@@ -79,6 +82,9 @@ const ArtistList: React.FC = () => {
   const sortOrder: "asc" | "desc" = searchParams.get("order") === "desc" ? "desc" : "asc";
   const [artistOptions, setArtistOptions] = useState<ArtistOption[]>([]);
 
+  useWindowScrollRestoration(scrollKey, !loading);
+
+  // Keep filters in the URL so list state survives navigation and can be shared.
   const updateSearchParams = useCallback((updates: Record<string, string | null>) => {
     const params = new URLSearchParams(searchParams);
     Object.entries(updates).forEach(([key, value]) => {
@@ -129,6 +135,7 @@ const ArtistList: React.FC = () => {
     const element = gridViewportRef.current;
     if (!element || typeof ResizeObserver === "undefined") return;
 
+    // Measure the list container itself because the number of columns depends on its available width.
     const observer = new ResizeObserver(([entry]) => {
       const width = Math.floor(entry.contentRect.width);
       const height = Math.floor(entry.contentRect.height);
@@ -187,6 +194,7 @@ const ArtistList: React.FC = () => {
       const albums = a.albums ?? [];
       const rated = albums.filter(x => x.rating != null);
 
+      // Ignore unrated albums so they do not lower an artist's average score.
       const avgRating =
         rated.length > 0
           ? rated.reduce((sum, x) => sum + (x.rating ?? 0), 0) / rated.length
@@ -219,6 +227,7 @@ const ArtistList: React.FC = () => {
 
     const dir = sortOrder === "asc" ? 1 : -1;
 
+    // Use normalized names as tie-breakers so each sort mode remains deterministic.
     filtered.sort((a, b) => {
       switch (sortBy) {
         case "albumCount": {
@@ -262,11 +271,30 @@ const ArtistList: React.FC = () => {
     sortOrder
   ]);
 
+  useLayoutEffect(() => {
+    if (loading || gridSize.width === 0 || gridSize.height === 0 || filteredArtists.length === 0) {
+      return;
+    }
+
+    const listElement =
+      gridViewportRef.current?.querySelector<HTMLDivElement>(".artist-virtual-scroll");
+    if (!listElement) return;
+
+    listElement.scrollTop = getScrollPosition(scrollKey).listTop;
+
+    const saveListPosition = () =>
+      saveScrollPosition(scrollKey, {listTop: listElement.scrollTop});
+
+    listElement.addEventListener("scroll", saveListPosition, {passive: true});
+    return () => listElement.removeEventListener("scroll", saveListPosition);
+  }, [loading, gridSize.width, gridSize.height, filteredArtists.length, scrollKey]);
+
   const minCardWidth = viewportWidth >= 1536 ? 275 : 250;
   const columns = viewportWidth < 600
     ? 1
     : Math.max(1, Math.floor((gridSize.width + 12) / (minCardWidth + 12)));
   const rowCount = Math.ceil(filteredArtists.length / columns);
+  // Share row data through context so react-window's row renderer can stay a small component.
   const rowData = useMemo<ArtistRowData>(() => ({
     artists: filteredArtists,
     columns,
